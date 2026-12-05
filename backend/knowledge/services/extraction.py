@@ -1,0 +1,140 @@
+from dataclasses import dataclass
+from pathlib import Path
+from statistics import median
+
+import pymupdf
+from docx import Document as DocxDocument
+from docx.table import Table
+from docx.text.paragraph import Paragraph
+
+
+class ExtractionError(Exception):
+    pass
+
+
+@dataclass
+class Segment:
+    text: str
+    page: int | None = None
+    heading: str = ""
+
+
+def _clean(text: str) -> str:
+    return " ".join(text.split())
+
+
+# ---------- PDF ----------
+def extract_pdf(path) -> list[Segment]:
+    pages = []  # one list of (text, size, bold) lines per page
+    with pymupdf.open(path) as doc:
+        for page in doc:
+            lines = []
+            for block in page.get_text("dict")["blocks"]:
+                if block["type"] != 0:  # 0 = text block
+                    continue
+                for line in block["lines"]:
+                    spans = line["spans"]
+                    text = _clean("".join(s["text"] for s in spans))
+                    if not text:
+                        continue
+                    size = max(s["size"] for s in spans)
+                    bold = all(s["flags"] & 16 for s in spans)
+                    lines.append((text, size, bold))
+            pages.append(lines)
+
+    all_sizes = [size for lines in pages for _, size, _ in lines]
+    if not all_sizes or sum(len(t) for p in pages for t, _, _ in p) < 50:
+        raise ExtractionError("No extractable text. This may be a scanned PDF that needs OCR.")
+
+    body_size = median(all_sizes)
+
+    def is_heading(text, size, bold):
+        if len(text) > 120:
+            return False
+        if size >= body_size * 1.15:
+            return True
+        return bold and len(text) < 80 and not text.endswith(".")
+
+    segments, heading = [], ""
+    for page_num, lines in enumerate(pages, start=1):
+        buffer = []
+
+        def flush():
+            if buffer:
+                segments.append(Segment(" ".join(buffer), page_num, heading))
+                buffer.clear()
+
+        for text, size, bold in lines:
+            if is_heading(text, size, bold):
+                flush()
+                heading = text
+            else:
+                buffer.append(text)
+        flush()
+    return segments
+
+
+# ---------- Word ----------
+def _is_docx_heading(para, text: str) -> bool:
+    style = para.style.name if para.style is not None else ""
+    if style.startswith("Heading") or style == "Title":
+        return True
+    # Fallback for documents that fake headings with formatting
+    if len(text) > 100 or text.endswith((".", ",", ";", ":")):
+        return False
+    runs = [r for r in para.runs if r.text.strip()]
+    if not runs:
+        return False
+    style_bold = bool(para.style is not None and para.style.font.bold)
+    all_bold = all(r.bold or (r.bold is None and style_bold) for r in runs)
+    letters = [c for c in text if c.isalpha()]
+    all_caps = len(letters) >= 3 and all(c.isupper() for c in letters)
+    return all_bold or all_caps
+
+def extract_docx(path) -> list[Segment]:
+    doc = DocxDocument(path)
+    segments, buffer, heading = [], [], ""
+
+    def flush():
+        if buffer:
+            segments.append(Segment(" ".join(buffer), None, heading))
+            buffer.clear()
+
+    for child in doc.element.body.iterchildren():  # keeps paragraphs and tables in order
+        if child.tag.endswith("}p"):
+            para = Paragraph(child, doc)
+            text = _clean(para.text)
+            if not text:
+                continue
+            if _is_docx_heading(para, text):
+                flush()
+                heading = text
+            else:
+                buffer.append(text)
+        elif child.tag.endswith("}tbl"):
+            table = Table(child, doc)
+            for row in table.rows:
+                cells = [_clean(c.text) for c in row.cells]
+                buffer.append(" | ".join(c for c in cells if c))
+    flush()
+
+    if not segments:
+        raise ExtractionError("No text found in the Word document.")
+    return segments
+
+
+# ---------- Plain text ----------
+def extract_txt(path) -> list[Segment]:
+    text = Path(path).read_text(encoding="utf-8", errors="ignore")
+    if not text.strip():
+        raise ExtractionError("The text file is empty.")
+    return [Segment(text.strip())]
+
+
+# ---------- Dispatcher ----------
+def extract(path) -> list[Segment]:
+    suffix = Path(path).suffix.lower()
+    handlers = {".pdf": extract_pdf, ".docx": extract_docx, ".txt": extract_txt}
+    if suffix not in handlers:
+        raise ExtractionError(f"Unsupported file type: {suffix}")
+    return handlers[suffix](path)
