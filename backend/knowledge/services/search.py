@@ -13,9 +13,11 @@ def search_chunks(query: str, user=None, top_k: int = 5, min_score: float = 0.2)
         embedding__isnull=False,
     )
     # Permission filter happens BEFORE ranking
-    if user is None or not getattr(user, "is_authenticated", False):
+    if user is None or not getattr(user, "is_authenticated", False) or not user.is_staff:
         qs = qs.filter(document__access_level=Document.Access.PUBLIC)
-
+    elif not user.is_staff:
+        qs = qs.filter(document__access_level=Document.Access.PUBLIC)
+    # staff users see everything that is approved and ready
     qs = (
         qs.select_related("document")
         .annotate(distance=CosineDistance("embedding", q_vec))
