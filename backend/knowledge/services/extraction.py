@@ -91,6 +91,7 @@ def _is_docx_heading(para, text: str) -> bool:
     all_caps = len(letters) >= 3 and all(c.isupper() for c in letters)
     return all_bold or all_caps
 
+
 def extract_docx(path) -> list[Segment]:
     doc = DocxDocument(path)
     segments, buffer, heading = [], [], ""
@@ -112,10 +113,19 @@ def extract_docx(path) -> list[Segment]:
             else:
                 buffer.append(text)
         elif child.tag.endswith("}tbl"):
+            flush()  # close any text before the table
             table = Table(child, doc)
-            for row in table.rows:
-                cells = [_clean(c.text) for c in row.cells]
-                buffer.append(" | ".join(c for c in cells if c))
+            rows = [[_clean(c.text) for c in row.cells] for row in table.rows]
+            if len(rows) > 1:
+                header = rows[0]
+                for row in rows[1:]:
+                    pairs = [f"{h}: {v}" for h, v in zip(header, row) if v]
+                    if pairs:
+                        # each row becomes its own segment, so it gets its own chunk
+                        segments.append(Segment("; ".join(pairs) + ".", None, heading))
+            else:
+                for row in rows:
+                    buffer.append(" | ".join(c for c in row if c))
     flush()
 
     if not segments:
