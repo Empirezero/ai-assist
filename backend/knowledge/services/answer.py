@@ -22,6 +22,8 @@ def generate(system: str, user_message: str) -> str:
     client = OpenAI(
         base_url=os.environ["LLM_BASE_URL"],
         api_key=os.environ.get("LLM_API_KEY", "not-needed"),
+        max_retries=4,
+        timeout=60,
     )
     resp = client.chat.completions.create(
         model=os.environ["LLM_MODEL"],

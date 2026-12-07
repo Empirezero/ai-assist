@@ -6,12 +6,19 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-
+from rest_framework.exceptions import APIException
 from .models import Document
 from .serializers import AskSerializer, DocumentSerializer
 from .services.answer import answer_question
 from .services.ingest import ingest_document
 
+import logging
+
+logger = logging.getLogger(__name__)
+
+class LLMUnavailable(APIException):
+    status_code = 503
+    default_detail = "The AI service is busy. Please try again in a moment."
 
 class AskView(APIView):
     permission_classes = [IsAuthenticated]
@@ -19,7 +26,11 @@ class AskView(APIView):
     def post(self, request):
         s = AskSerializer(data=request.data)
         s.is_valid(raise_exception=True)
-        result = answer_question(s.validated_data["question"], user=request.user)
+        try:
+            result = answer_question(s.validated_data["question"], user=request.user)
+        except Exception:
+            logger.exception("answer_question failed")
+            raise LLMUnavailable()
         return Response(result)
 
 
