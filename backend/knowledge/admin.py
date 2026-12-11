@@ -1,5 +1,15 @@
 from django.contrib import admin
-from .models import Document, Chunk
+from .models import Document, Chunk, QueryLog, Feedback
+
+@admin.register(QueryLog)
+class QueryLogAdmin(admin.ModelAdmin):
+    list_display = ("question", "user", "found", "top_score", "created_at")
+    list_filter = ("found",)
+
+@admin.register(Feedback)
+class FeedbackAdmin(admin.ModelAdmin):
+    list_display = ("query", "user", "rating", "issue", "resolved", "created_at")
+    list_filter = ("rating", "issue", "resolved")
 
 
 @admin.register(Document)
@@ -13,3 +23,4 @@ class DocumentAdmin(admin.ModelAdmin):
 class ChunkAdmin(admin.ModelAdmin):
     list_display = ("document", "chunk_index", "page_number", "section_heading")
     list_filter = ("document",)
+

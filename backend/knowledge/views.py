@@ -11,6 +11,9 @@ from .models import Document
 from .serializers import AskSerializer, DocumentSerializer
 from .services.answer import answer_question
 from .services.ingest import ingest_document
+from collections import Counter
+from django.db.models import Count
+from .models import Document, QueryLog, Feedback
 
 import logging
 
@@ -26,11 +29,21 @@ class AskView(APIView):
     def post(self, request):
         s = AskSerializer(data=request.data)
         s.is_valid(raise_exception=True)
-        try:
+               try:
             result = answer_question(s.validated_data["question"], user=request.user)
         except Exception:
             logger.exception("answer_question failed")
             raise LLMUnavailable()
+        scores = [x["score"] for x in result["sources"]]
+        log = QueryLog.objects.create(
+            user=request.user,
+            question=s.validated_data["question"],
+            answer=result["answer"],
+            found=result["found"],
+            top_score=max(scores) if scores else None,
+            document_ids=sorted({x["document_id"] for x in result["sources"]}),
+        )
+        result["query_id"] = log.id
         return Response(result)
 
 
@@ -88,3 +101,57 @@ class SessionView(APIView):
     def delete(self, request):
         logout(request)
         return Response(status=204)
+
+class FeedbackView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        rating = request.data.get("rating")
+        if rating not in (1, -1):
+            return Response({"detail": "rating must be 1 or -1"}, status=400)
+        try:
+            query = QueryLog.objects.get(pk=request.data.get("query_id"), user=request.user)
+        except (QueryLog.DoesNotExist, ValueError, TypeError):
+            return Response({"detail": "Unknown question"}, status=404)
+        issue = request.data.get("issue", "")
+        if issue not in Feedback.Issue.values:
+            issue = ""
+        Feedback.objects.update_or_create(
+            query=query, user=request.user,
+            defaults={"rating": rating, "issue": issue,
+                      "comment": str(request.data.get("comment", ""))[:1000]},
+        )
+        return Response({"ok": True})
+
+
+class InsightsView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        logs = QueryLog.objects.all()
+        total = logs.count()
+        unanswered = logs.filter(found=False)
+        bad = Feedback.objects.filter(rating=-1, resolved=False).select_related("query")[:30]
+        usage = Counter()
+        for ids in logs.values_list("document_ids", flat=True)[:500]:
+            usage.update(ids)
+        titles = dict(Document.objects.filter(pk__in=usage).values_list("id", "title"))
+        return Response({
+            "total_questions": total,
+            "answered": total - unanswered.count(),
+            "unanswered_count": unanswered.count(),
+            "helpful": Feedback.objects.filter(rating=1).count(),
+            "not_helpful": Feedback.objects.filter(rating=-1).count(),
+            "unanswered": [
+                {"question": q.question, "date": q.created_at.date()}
+                for q in unanswered[:30]
+            ],
+            "flagged": [
+                {"question": f.query.question, "answer": f.query.answer[:300],
+                 "issue": f.issue, "comment": f.comment, "date": f.created_at.date()}
+                for f in bad
+            ],
+            "top_documents": [
+                {"title": titles.get(i, f"#{i}"), "count": n} for i, n in usage.most_common(5)
+            ],
+        })

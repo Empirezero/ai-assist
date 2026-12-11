@@ -67,3 +67,38 @@ class Chunk(models.Model):
 
     def __str__(self):
         return f"{self.document.title} - chunk {self.chunk_index}"
+
+
+class QueryLog(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    question = models.TextField()
+    answer = models.TextField(blank=True)
+    found = models.BooleanField(default=False)
+    top_score = models.FloatField(null=True, blank=True)
+    document_ids = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.question[:60]
+
+
+class Feedback(models.Model):
+    class Issue(models.TextChoices):
+        INACCURATE = "inaccurate", "Inaccurate"
+        OUTDATED = "outdated", "Outdated document"
+        INCOMPLETE = "incomplete", "Incomplete"
+        OTHER = "other", "Other"
+
+    query = models.ForeignKey(QueryLog, on_delete=models.CASCADE, related_name="feedback")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    rating = models.SmallIntegerField()  # 1 = helpful, -1 = not helpful
+    issue = models.CharField(max_length=20, choices=Issue.choices, blank=True)
+    comment = models.TextField(blank=True, max_length=1000)
+    resolved = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]

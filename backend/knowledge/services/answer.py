@@ -40,7 +40,7 @@ def generate(system: str, user_message: str) -> str:
 def answer_question(question: str, user=None, top_k: int = 5) -> dict:
     results = search_chunks(question, user=user, top_k=top_k)
     if not results:
-        return {"answer": NOT_FOUND, "sources": []}
+        return {"answer": NOT_FOUND, "sources": [],"found":found}
 
     blocks = []
     for i, r in enumerate(results, start=1):
@@ -51,7 +51,8 @@ def answer_question(question: str, user=None, top_k: int = 5) -> dict:
         )
     user_message = "Sources:\n\n" + "\n\n".join(blocks) + f"\n\nQuestion: {question}"
 
-    text = generate(SYSTEM_PROMPT, user_message)
+    text = generate(SYSTEM_PROMPT, user_message) or NOT_FOUND
+    found = NOT_FOUND.rstrip(".").lower() not in text.lower()
 
     sources = [
         {
@@ -64,4 +65,6 @@ def answer_question(question: str, user=None, top_k: int = 5) -> dict:
         }
         for i, r in enumerate(results, start=1)
     ]
-    return {"answer": text, "sources": sources}
+    if not found:
+        sources = []
+    return {"answer": text, "sources": sources, "found": found}
