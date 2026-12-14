@@ -1,5 +1,6 @@
 import io
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
@@ -122,6 +123,16 @@ def _is_docx_heading(para, text: str) -> bool:
     letters = [c for c in text if c.isalpha()]
     all_caps = len(letters) >= 3 and all(c.isupper() for c in letters)
     return all_bold or all_caps
+
+import re
+
+def _ocr_page(page) -> str:
+    ...
+    text = pytesseract.image_to_string(img, lang=os.environ.get("OCR_LANG", "eng"))
+    # keep only lines that look like real text
+    good = [ln for ln in text.splitlines()
+            if len(re.findall(r"[A-Za-z]{3,}", ln)) >= 3]
+    return _clean(" ".join(good))
 
 
 def extract_docx(path) -> list[Segment]:
