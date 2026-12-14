@@ -1,11 +1,15 @@
+import io
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
 
 import pymupdf
+import pytesseract
 from docx import Document as DocxDocument
 from docx.table import Table
 from docx.text.paragraph import Paragraph
+from PIL import Image
 
 
 class ExtractionError(Exception):
@@ -23,9 +27,28 @@ def _clean(text: str) -> str:
     return " ".join(text.split())
 
 
+OCR_MIN_CHARS = 30   # pages with less text than this (but with an image) are OCR'd
+OCR_DPI = 200        # higher is more accurate but slower
+
+
+def _ocr_page(page) -> str:
+    cmd = os.environ.get("TESSERACT_CMD")
+    if cmd:
+        pytesseract.pytesseract.tesseract_cmd = cmd
+    pix = page.get_pixmap(dpi=OCR_DPI)
+    img = Image.open(io.BytesIO(pix.tobytes("png")))
+    try:
+        return _clean(pytesseract.image_to_string(img, lang=os.environ.get("OCR_LANG", "eng")))
+    except pytesseract.TesseractNotFoundError:
+        raise ExtractionError(
+            "This PDF is scanned and needs OCR, but Tesseract was not found. "
+            "Install it and set TESSERACT_CMD in .env."
+        )
+
+
 # ---------- PDF ----------
 def extract_pdf(path) -> list[Segment]:
-    pages = []  # one list of (text, size, bold) lines per page
+    pages = []  # one (lines, ocr_text) pair per page
     with pymupdf.open(path) as doc:
         for page in doc:
             lines = []
@@ -40,13 +63,15 @@ def extract_pdf(path) -> list[Segment]:
                     size = max(s["size"] for s in spans)
                     bold = all(s["flags"] & 16 for s in spans)
                     lines.append((text, size, bold))
-            pages.append(lines)
 
-    all_sizes = [size for lines in pages for _, size, _ in lines]
-    if not all_sizes or sum(len(t) for p in pages for t, _, _ in p) < 50:
-        raise ExtractionError("No extractable text. This may be a scanned PDF that needs OCR.")
+            ocr_text = None
+            chars = sum(len(t) for t, _, _ in lines)
+            if chars < OCR_MIN_CHARS and page.get_images():
+                ocr_text = _ocr_page(page)   # scanned page: no text layer
+            pages.append((lines, ocr_text))
 
-    body_size = median(all_sizes)
+    all_sizes = [size for lines, _ in pages for _, size, _ in lines]
+    body_size = median(all_sizes) if all_sizes else 0
 
     def is_heading(text, size, bold):
         if len(text) > 120:
@@ -56,7 +81,11 @@ def extract_pdf(path) -> list[Segment]:
         return bold and len(text) < 80 and not text.endswith(".")
 
     segments, heading = [], ""
-    for page_num, lines in enumerate(pages, start=1):
+    for page_num, (lines, ocr_text) in enumerate(pages, start=1):
+        if ocr_text:
+            segments.append(Segment(ocr_text, page_num, heading))
+            continue
+
         buffer = []
 
         def flush():
@@ -71,6 +100,9 @@ def extract_pdf(path) -> list[Segment]:
             else:
                 buffer.append(text)
         flush()
+
+    if not segments:
+        raise ExtractionError("No text could be extracted from this PDF, even with OCR.")
     return segments
 
 
