@@ -29,3 +29,5 @@ function getCookie(name) {
   export const ask = (question) => request('/ask/', json('POST', { question }))
   export const listDocuments = () => request('/documents/')
   export const uploadDocument = (formData) => request('/documents/', { method: 'POST', body: formData })
+  export const sendFeedback = (payload) => request('/feedback/', json('POST', payload))
+  export const getInsights = () => request('/insights/')

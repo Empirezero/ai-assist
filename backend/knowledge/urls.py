@@ -1,5 +1,11 @@
 from django.urls import path
-from .views import AskView, DocumentListCreateView, SessionView, FeedbackView, Insight 
+from .views import (
+    AskView,
+    DocumentListCreateView,
+    FeedbackView,
+    InsightsView,
+    SessionView,
+)
 
 urlpatterns = [
     path("ask/", AskView.as_view()),

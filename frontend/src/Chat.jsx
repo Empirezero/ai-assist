@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { ask } from './api'
+import Feedback from './Feedback'
 
 const SUGGESTIONS = [
   'What were the recommendations?',
@@ -28,7 +29,12 @@ export default function Chat({ seed }) {
     setBusy(true)
     try {
       const res = await ask(q)
-      setMessages(m => [...m, { role: 'assistant', text: res.answer, sources: res.sources }])
+      setMessages(m => [...m, {
+        role: 'assistant',
+        text: res.answer,
+        sources: res.sources,
+        queryId: res.query_id,
+      }])
     } catch (err) {
       setMessages(m => [...m, { role: 'assistant', text: err.message, sources: [] }])
     } finally { setBusy(false) }
@@ -37,7 +43,7 @@ export default function Chat({ seed }) {
   return (
     <div className="chat-wrap">
       <div className="chat-head">
-        <div className="avatar" style={{ background: 'var(--green)', color: '#fff' }}>K</div>
+        <div className="avatar" style={{ background: 'var(--primary-green)', color: '#fff' }}>K</div>
         <div><b>Konza Assist</b> <span className="online">● Online</span></div>
       </div>
       <div className="messages">
@@ -69,6 +75,7 @@ export default function Chat({ seed }) {
                   ))}
                 </details>
               )}
+              {m.role === 'assistant' && m.queryId && <Feedback queryId={m.queryId} />}
             </div>
           </div>
         ))}
