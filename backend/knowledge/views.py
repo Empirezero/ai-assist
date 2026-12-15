@@ -62,22 +62,16 @@ class DocumentListCreateView(APIView):
     def get(self, request):
         docs = Document.objects.order_by("-uploaded_at")
         return Response(DocumentSerializer(docs, many=True, context={"request": request}).data)
-
+    
     def post(self, request):
         s = DocumentSerializer(data=request.data, context={"request": request})
         s.is_valid(raise_exception=True)
-        # New uploads start unapproved; an admin approves them deliberately
+        # Saved as 'pending' (the model default); the worker picks it up
         doc = s.save(uploaded_by=request.user, is_approved=False)
-        try:
-            ingest_document(doc)
-        except Exception:
-            logger.exception("ingest failed for document %s", doc.pk)  # status/error already saved on the document
-        doc.refresh_from_db()
         return Response(
             DocumentSerializer(doc, context={"request": request}).data,
             status=status.HTTP_201_CREATED,
         )
-
 
 @method_decorator(ensure_csrf_cookie, name="dispatch")
 class SessionView(APIView):

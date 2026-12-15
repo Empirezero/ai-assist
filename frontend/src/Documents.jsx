@@ -13,16 +13,31 @@ export default function Documents({ isStaff }) {
   const load = () => listDocuments().then(setDocs).catch(e => setMsg(e.message))
   useEffect(() => { load() }, [])
 
+  const working = docs.some((d) =>
+    ["pending", "processing"].includes(d.processing_status),
+  );
+  useEffect(() => {
+    if (!working) return;
+    const t = setInterval(load, 3000);
+    return () => clearInterval(t);
+  }, [working]);
   async function submit(e) {
-    e.preventDefault()
-    setBusy(true); setMsg('')
+    e.preventDefault();
+    setBusy(true);
+    setMsg("");
     try {
-      const form = e.target
-      const doc = await uploadDocument(new FormData(form))
-      setMsg(`Uploaded “${doc.title}” (${doc.processing_status}). It becomes searchable once an admin approves it.`)
-      form.reset()
-      load()
-    } catch (err) { setMsg(err.message) } finally { setBusy(false) }
+      const form = e.target;
+      const doc = await uploadDocument(new FormData(form));
+      setMsg(
+        `Uploaded “${doc.title}”. It is queued for indexing and will become searchable once indexed and approved.`,
+      );
+      form.reset();
+      load();
+    } catch (err) {
+      setMsg(err.message);
+    } finally {
+      setBusy(false);
+    }
   }
 
   const shown = docs.filter(d =>

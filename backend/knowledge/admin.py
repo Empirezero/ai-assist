@@ -24,3 +24,10 @@ class ChunkAdmin(admin.ModelAdmin):
     list_display = ("document", "chunk_index", "page_number", "section_heading")
     list_filter = ("document",)
 
+@admin.action(description="Re-queue for indexing")
+def requeue(modeladmin, request, queryset):
+    queryset.update(processing_status=Document.Status.PENDING, processing_error="")
+
+# add to DocumentAdmin:
+    actions = [requeue]
+
